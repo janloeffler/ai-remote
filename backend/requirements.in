@@ -15,3 +15,5 @@ pygments>=2.18
 httpx>=0.27
 bleach>=6.0
 beautifulsoup4>=4.12
+certifi>=2026.10.18       # transitive via httpx; <2026.10.18: GHSA-6q48-6c7w-9gw2 compromised emSign intermediate CAs
+soupsieve>=4.0.0         # transitive via beautifulsoup4 (no .select() in our code); <4.0.0: GHSA-mmhr-3c5m-f64f, GHSA-6655-6qjp-jx7x, GHSA-7g44-g9rc-x53w
