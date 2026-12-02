@@ -63,13 +63,30 @@ for arg in "$@"; do
 done
 
 is_loaded() {
-  launchctl list 2>/dev/null | grep -q "$LABEL"
+  launchctl print "$SERVICE_TARGET" >/dev/null 2>&1
+}
+
+# bootout returns before launchd has torn the old instance down; a bootstrap
+# too soon after fails with "Bootstrap failed: 5: Input/output error" and
+# leaves the OLD process running. Wait until the service is really gone.
+unload_service() {
+  launchctl bootout "$SERVICE_TARGET" 2>/dev/null || true
+  for _ in $(seq 1 100); do
+    is_loaded || return 0
+    sleep 0.1
+  done
+  echo -e "${RED}${LABEL} is still loaded 10s after bootout.${NC}" >&2
+  return 1
+}
+
+agent_pid() {
+  { launchctl print "$SERVICE_TARGET" 2>/dev/null || true; } | awk '/^\tpid = /{print $3; exit}'
 }
 
 if [ "$UNINSTALL" = true ]; then
   echo -e "${BLUE}==> Uninstalling ${LABEL}${NC}"
   if is_loaded; then
-    launchctl bootout "$SERVICE_TARGET"
+    unload_service
   fi
   rm -f "$PLIST_DEST"
   echo -e "${GREEN}Removed. Agent will no longer run in the background.${NC}"
@@ -136,12 +153,8 @@ if [ "$E2E_ENABLED" = true ]; then
     # Stop the running agent first so it cannot resync under the old key mid-rotation.
     if is_loaded; then
       echo -e "${YELLOW}==> Stopping the installed agent before rotating${NC}"
-      launchctl bootout "$SERVICE_TARGET" 2>/dev/null || true
+      unload_service || exit 1
       STOPPED_FOR_ROTATION=true
-      for _ in $(seq 1 20); do
-        is_loaded || break
-        sleep 0.1
-      done
     fi
   fi
   echo -e "${BLUE}==> E2E encryption: checking passphrase/key${NC}"
@@ -181,14 +194,8 @@ mkdir -p "$HOME/Library/LaunchAgents" "$LOG_DIR"
 
 if is_loaded; then
   echo -e "${YELLOW}==> Already installed — unloading old version first${NC}"
-  launchctl bootout "$SERVICE_TARGET" 2>/dev/null || true
-  # bootout returns before launchd has fully torn the old instance down;
-  # bootstrapping the new one too soon after is what causes the (usually
-  # harmless, but confusing) "Input/output error" from launchctl load/unload.
-  for _ in $(seq 1 20); do
-    is_loaded || break
-    sleep 0.1
-  done
+  OLD_PID="$(agent_pid)"
+  unload_service || exit 1
 fi
 
 cat > "$PLIST_DEST" <<PLIST
@@ -242,9 +249,37 @@ PLIST
 chmod 600 "$PLIST_DEST"
 
 echo -e "${BLUE}==> Loading service${NC}"
-launchctl bootstrap "$DOMAIN_TARGET" "$PLIST_DEST"
+BOOTSTRAPPED=false
+for attempt in 1 2 3 4 5; do
+  if launchctl bootstrap "$DOMAIN_TARGET" "$PLIST_DEST" 2>/dev/null; then
+    BOOTSTRAPPED=true
+    break
+  fi
+  # Still (or again) loaded: take it down and try once more.
+  is_loaded && { unload_service || true; }
+  sleep "$attempt"
+done
+if [ "$BOOTSTRAPPED" != true ]; then
+  echo -e "${RED}launchctl bootstrap failed 5 times.${NC}" >&2
+  launchctl bootstrap "$DOMAIN_TARGET" "$PLIST_DEST" || true
+  exit 1
+fi
 
-sleep 1
+# Fail loudly instead of reporting success while an old process keeps running.
+NEW_PID=""
+for _ in $(seq 1 50); do
+  NEW_PID="$(agent_pid)"
+  [ -n "$NEW_PID" ] && break
+  sleep 0.1
+done
+if [ -z "$NEW_PID" ]; then
+  echo -e "${RED}Service is loaded but no agent process is running. Check ${LOG_DIR}/ai-remote-agent.error.log${NC}" >&2
+  exit 1
+fi
+if [ -n "${OLD_PID:-}" ] && [ "$NEW_PID" = "$OLD_PID" ]; then
+  echo -e "${RED}The old agent process (pid ${OLD_PID}) is still running; the update did not take effect.${NC}" >&2
+  exit 1
+fi
 
 echo ""
 echo -e "${BLUE}═══ VERIFICATION ═══${NC}"
