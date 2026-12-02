@@ -80,7 +80,7 @@ if [ "$BEFORE_SHA" = "$AFTER_SHA" ]; then
 else
   echo "Code:             ${BEFORE_SHA} -> ${AFTER_SHA}"
 fi
-if launchctl list 2>/dev/null | grep -q "$LABEL"; then
+if launchctl print "gui/$(id -u)/${LABEL}" >/dev/null 2>&1; then
   echo -e "Service loaded:   ${GREEN}yes${NC}"
 else
   echo -e "Service loaded:   ${RED}no${NC}"
