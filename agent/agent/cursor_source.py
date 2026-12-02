@@ -40,9 +40,18 @@ def list_cursor_sessions(state_db_path: Path = STATE_DB) -> list[dict]:
         return []
     conn = _read_only_connection(state_db_path)
     try:
+        # Cursor no longer bumps lastUpdatedAt while an agent turn runs: it stays at the
+        # moment the prompt was sent, so a turn's later answers never looked like a change
+        # and were not synced. checkpointAt moves when the turn's messages are saved.
+        columns = {row[1] for row in _query_with_retry(conn, "PRAGMA table_info(composerHeaders)")}
+        updated_expr = (
+            "max(coalesce(lastUpdatedAt, 0), coalesce(checkpointAt, 0))"
+            if "checkpointAt" in columns
+            else "lastUpdatedAt"
+        )
         rows = _query_with_retry(
             conn,
-            "SELECT composerId, createdAt, lastUpdatedAt, value FROM composerHeaders "
+            f"SELECT composerId, createdAt, {updated_expr}, value FROM composerHeaders "
             "WHERE isArchived = 0 AND isSubagent = 0",
         )
     finally:

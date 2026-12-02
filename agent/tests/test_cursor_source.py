@@ -238,3 +238,31 @@ def test_enrich_with_messages_caps_recent_messages_at_limit(tmp_path):
     assert len(recent) == 10
     assert [m["idx"] for m in recent] == list(range(5, 15))
     assert [m["content"] for m in recent] == [f"msg{i}" for i in range(5, 15)]
+
+
+def test_list_cursor_sessions_uses_checkpoint_when_later_than_last_updated(tmp_path):
+    """Cursor leaves lastUpdatedAt at the prompt while the agent turn keeps writing answers;
+    checkpointAt moves with them. Without it the finished answer was never synced."""
+    path = tmp_path / "state.vscdb"
+    conn = sqlite3.connect(path)
+    conn.execute(
+        """
+        CREATE TABLE composerHeaders (
+            composerId TEXT PRIMARY KEY, workspaceId TEXT, createdAt INTEGER,
+            lastUpdatedAt INTEGER, isArchived INTEGER, isSubagent INTEGER,
+            recency INTEGER, checkpointAt INTEGER, value TEXT
+        )
+        """
+    )
+    conn.execute(
+        "INSERT INTO composerHeaders VALUES ('later', 'w', 1754039000000, 1754040000000, 0, 0, 0, 1754040170000, '{}')"
+    )
+    conn.execute(
+        "INSERT INTO composerHeaders VALUES ('no-checkpoint', 'w', 1754039000000, 1754040000000, 0, 0, 0, NULL, '{}')"
+    )
+    conn.commit()
+    conn.close()
+
+    by_id = {s["id"]: s for s in cursor_source.list_cursor_sessions(path)}
+    assert by_id["cursor:later"]["last_updated_at"] == cursor_source._ms_to_iso(1754040170000)
+    assert by_id["cursor:no-checkpoint"]["last_updated_at"] == cursor_source._ms_to_iso(1754040000000)
