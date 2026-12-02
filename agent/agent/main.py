@@ -1,5 +1,6 @@
 import sys
 import time
+from datetime import datetime
 
 import httpx
 
@@ -86,7 +87,17 @@ def _sync_sessions(config: Config, client: httpx.Client, keys) -> None:
     cursor_sessions = cursor_source.list_cursor_sessions() if ai_tools.CURSOR in config.enabled_tools else []
     synced = state.load_synced_ids(config.state_path)
     deltas = state.compute_deltas(claude_sessions + cursor_sessions, synced)
+    # Newest first: during a long resync only a few batches go out per cycle, and the chat
+    # you are reading on the phone must not wait behind hundreds of old ones.
+    deltas.sort(key=_updated_sort_key, reverse=True)
     _push_in_batches(config, client, deltas, synced, keys)
+
+
+def _updated_sort_key(session: dict) -> float:
+    try:
+        return datetime.fromisoformat(session.get("last_updated_at") or "").timestamp()
+    except (TypeError, ValueError):
+        return 0.0
 
 
 def run_cycle(config: Config, client: httpx.Client) -> int | None:

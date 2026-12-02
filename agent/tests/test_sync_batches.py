@@ -64,3 +64,17 @@ def test_cursor_sessions_are_enriched_per_batch_only(tmp_path, monkeypatch):
     config = main.Config(backend_url="http://b", api_key="k", state_path=tmp_path / "sync_state.json")
     main.run_cycle(config, client=None)
     assert len(enriched) == 100  # only the sessions pushed this cycle, not all 150
+
+
+def test_newest_sessions_are_pushed_first(tmp_path, monkeypatch):
+    old = [{"id": f"cursor:old{i:03d}", "last_updated_at": f"2026-01-01T00:00:{i % 60:02d}+00:00"} for i in range(150)]
+    newest = {"id": "claude-code:new", "last_updated_at": "2026-12-02T07:40:53.819Z"}
+    monkeypatch.setattr("agent.claude_code_source.list_claude_code_sessions", lambda: [newest])
+    monkeypatch.setattr("agent.cursor_source.list_cursor_sessions", lambda: old)
+    monkeypatch.setattr("agent.cursor_source.enrich_with_messages", lambda s: None)
+    pushed = []
+    monkeypatch.setattr("agent.uploader.push_sync", lambda url, key, batch, **kw: pushed.append([s["id"] for s in batch]) or True)
+    monkeypatch.setattr("agent.jobs.fetch_pending_jobs", lambda *a: {"jobs": [], "poll_interval_seconds": 60})
+    config = main.Config(backend_url="http://b", api_key="k", state_path=tmp_path / "sync_state.json")
+    main.run_cycle(config, client=None)
+    assert pushed[0][0] == "claude-code:new"
