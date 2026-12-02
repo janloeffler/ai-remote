@@ -22,6 +22,9 @@
   </div>
   {% endfor %}
 </div>
+<button id="scroll-latest" type="button" class="scroll-latest" aria-label="{{ t('detail.scroll_latest') }}" title="{{ t('detail.scroll_latest') }}" hidden>
+  <svg class="icon"><use href="#i-arrow-down"/></svg>
+</button>
 {% endif %}
 {% if e2e_enabled() and image_upload_active() %}
 <script type="application/json" id="image-keys-data">{{ (image_keys or []) | list | sort | tojson }}</script>

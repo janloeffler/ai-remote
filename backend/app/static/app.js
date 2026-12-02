@@ -687,3 +687,33 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   });
 });
+
+// Detail view: a floating button jumps to the start of the latest message. It shows only
+// while that message's top is still below the screen, so it is gone once you are there.
+afterE2eReady(() => {
+  const button = document.getElementById("scroll-latest");
+  if (!button) return;
+  const latest = () => {
+    const all = document.querySelectorAll(".messages .message");
+    return all.length ? all[all.length - 1] : null;
+  };
+  let queued = false;
+  const update = () => {
+    queued = false;
+    const last = latest();
+    button.hidden = !last || last.getBoundingClientRect().top <= window.innerHeight * 0.6;
+  };
+  const schedule = () => {
+    if (!queued) {
+      queued = true;
+      requestAnimationFrame(update);
+    }
+  };
+  window.addEventListener("scroll", schedule, { passive: true });
+  window.addEventListener("resize", schedule);
+  button.addEventListener("click", () => {
+    const last = latest();
+    if (last) last.scrollIntoView({ behavior: "smooth", block: "start" });
+  });
+  update();
+});
