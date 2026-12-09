@@ -45,6 +45,10 @@ app = FastAPI(
     docs_url="/docs" if _docs_enabled else None,
     redoc_url="/redoc" if _docs_enabled else None,
     openapi_url="/openapi.json" if _docs_enabled else None,
+    # FastAPI >= 0.16x ships native OpenTelemetry instrumentation. Pin it off so an
+    # OTEL_*/FASTAPI_OTEL_AUTO_CONFIGURE env var can never export telemetry, and never
+    # record exception messages/stack traces (they can carry chat content).
+    telemetry={"auto_configure": False, "logs": False},
 )
 _cookie_https_only = os.environ.get("SESSION_COOKIE_HTTPS_ONLY", "true").lower() == "true"
 app.add_middleware(SessionMiddleware, secret_key=settings.SECRET_KEY, https_only=_cookie_https_only)
